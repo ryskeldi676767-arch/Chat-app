@@ -2,10 +2,10 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace 'com.example.bluetoothchat'
+    namespace 'com.chat.local'
     compileSdk 34
     defaultConfig {
-        applicationId 'com.example.bluetoothchat'
+        applicationId 'com.chat.local'
         minSdk 24
         targetSdk 34
         versionCode 1
