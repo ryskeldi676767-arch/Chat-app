@@ -1,4 +1,4 @@
-name: Build APK
+name: Bluetooth chat
 on: [push]
 jobs:
   build:
