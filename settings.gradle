@@ -1,3 +1,16 @@
-pluginManagement { repositories { google(); mavenCentral(); gradleCentral() } }
-dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-rootProject.name = "Bluetooth Chat"; include ':app'
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradleCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "BluetoothChat"
+include ':app'
