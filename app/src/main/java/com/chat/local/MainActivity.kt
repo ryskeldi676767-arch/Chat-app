@@ -2,6 +2,10 @@ package com.chat.local
 import android.Manifest
 import android.bluetooth.*
 import android.content.*
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.widget.*
@@ -20,6 +24,9 @@ class MainActivity : AppCompatActivity() {
     var socket: BluetoothSocket? = null
     var writer: PrintWriter? = null
     var receiver: BroadcastReceiver? = null
+    var isCalling = false
+    var recorder: AudioRecord? = null
+    var player: AudioTrack? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_main)
@@ -43,13 +50,27 @@ class MainActivity : AppCompatActivity() {
             connectTo(dev)
         }
         findViewById<Button>(R.id.btnSend).setOnClickListener {
+            if(isCalling){ add("Во время звонка чат выключен"); return@setOnClickListener }
             val m = etMsg.text.toString(); if(m.isNotEmpty()){ writer?.println(m); writer?.flush(); add("Я: "+m); etMsg.setText("") }
+        }
+        findViewById<Button>(R.id.btnCall).setOnClickListener {
+            if(socket == null){ add("Сначала подключись к другу!"); return@setOnClickListener }
+            writer?.println("___CALL_START___"); writer?.flush()
+            startVoice()
+            tvStatus.text = "Звонок идёт... 📞 Говори!"
+        }
+        findViewById<Button>(R.id.btnEndCall).setOnClickListener {
+            if(isCalling){
+                writer?.println("___CALL_END___"); writer?.flush()
+                Thread{ Thread.sleep(200); stopVoice(); runOnUiThread{ tvStatus.text = "Звонок закончен" } }.start()
+            }
         }
     }
     fun askPerms(){
         val perms = mutableListOf<String>()
         if(Build.VERSION.SDK_INT >= 31){ perms.add(Manifest.permission.BLUETOOTH_CONNECT); perms.add(Manifest.permission.BLUETOOTH_SCAN); perms.add(Manifest.permission.BLUETOOTH_ADVERTISE) }
         perms.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        perms.add(Manifest.permission.RECORD_AUDIO)
         ActivityCompat.requestPermissions(this, perms.toTypedArray(), 1)
     }
     fun add(s:String){ runOnUiThread{ tvChat.append("\n"+s) } }
@@ -78,7 +99,9 @@ class MainActivity : AppCompatActivity() {
         Thread{
             try{
                 val server = adapterBT.listenUsingRfcommWithServiceRecord("Chat", UUID_CHAT)
-                val s = server.accept(); setup(s); server.close()
+                val s = server.accept()
+                setup(s)
+                server.close()
             }catch(e:Exception){ add("Ошибка хоста: "+e.message) }
         }.start()
     }
@@ -96,8 +119,63 @@ class MainActivity : AppCompatActivity() {
         socket = s
         runOnUiThread{ tvStatus.text = "Подключён ✅ Пиши!" }
         writer = PrintWriter(s.outputStream, true)
-        val reader = BufferedReader(InputStreamReader(s.inputStream))
-        Thread{ try{ while(true){ val line = reader.readLine() ?: break; add("Друг: "+line) } }catch(e:Exception){} }.start()
+        Thread{
+            val input = s.inputStream
+            val buf = ByteArray(1024)
+            var textBuf = ""
+            try{
+                while(true){
+                    if(isCalling){
+                        val read = input.read(buf)
+                        if(read > 0) player?.write(buf, 0, read)
+                    } else {
+                        val b = input.read()
+                        if(b == -1) break
+                        if(b == 10){
+                            val line = textBuf; textBuf = ""
+                            if(line == "___CALL_START___"){
+                                runOnUiThread{ tvStatus.text = "Входящий звонок... 📞" }
+                                startVoice()
+                            } else if(line == "___CALL_END___"){
+                                stopVoice()
+                                runOnUiThread{ tvStatus.text = "Звонок закончен" }
+                            } else if(line.isNotEmpty()){
+                                add("Друг: "+line)
+                            }
+                        } else {
+                            textBuf += b.toChar()
+                        }
+                    }
+                }
+            }catch(e:Exception){}
+        }.start()
+    }
+    fun startVoice(){
+        if(isCalling) return
+        isCalling = true
+        val sampleRate = 8000
+        val bufSize = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        try{
+            recorder = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize)
+            player = AudioTrack(android.media.AudioManager.STREAM_VOICE_CALL, sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize, AudioTrack.MODE_STREAM)
+            recorder?.startRecording()
+            player?.play()
+        }catch(e:Exception){ add("Нет доступа к микрофону"); isCalling = false; return }
+        Thread{
+            val buf = ByteArray(1024)
+            while(isCalling){
+                try{
+                    val read = recorder?.read(buf, 0, buf.size) ?: 0
+                    if(read > 0) socket?.outputStream?.write(buf, 0, read)
+                }catch(e:Exception){ break }
+            }
+        }.start()
+    }
+    fun stopVoice(){
+        isCalling = false
+        try{ recorder?.stop(); recorder?.release() }catch(e:Exception){}
+        try{ player?.stop(); player?.release() }catch(e:Exception){}
+        recorder = null; player = null
     }
     override fun onDestroy(){ super.onDestroy(); try{ receiver?.let{ unregisterReceiver(it) } }catch(e:Exception){} }
 }
